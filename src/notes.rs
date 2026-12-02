@@ -257,7 +257,7 @@ pub fn handle(request: &str) -> Option<Result<crate::Output, crate::CliError>> {
                 }));
             }
             let lines: Vec<String> = items.iter().map(|n| format!("○ #{}: {}", n.id, title(&n.body))).collect();
-            return Some(Ok(crate::Output { stdout: lines.join("\n"), formatted: true, ..crate::Output::default() }));
+            Some(Ok(crate::Output { stdout: lines.join("\n"), formatted: true, ..crate::Output::default() }))
         }
         Some(&second) => {
             if let Ok(id) = second.parse::<u64>() {
@@ -266,11 +266,11 @@ pub fn handle(request: &str) -> Option<Result<crate::Output, crate::CliError>> {
             // `note <text>` → new note.
             let body = words[1..].join(" ");
             let note = add(&body);
-            return Some(Ok(crate::Output {
+            Some(Ok(crate::Output {
                 stdout: format!("{} #{} saved: {}", word, note.id, title(&note.body)),
                 formatted: true,
                 ..crate::Output::default()
-            }));
+            }))
         }
     }
 }

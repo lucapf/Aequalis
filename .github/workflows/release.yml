@@ -124,7 +124,7 @@ jobs:
   # macOS 11 or newer: the command line for Apple Silicon (tar.gz), and the app for both chips (zip).
   macos:
     needs: version
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       VERSION: ${{ needs.version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"

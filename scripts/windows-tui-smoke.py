@@ -20,10 +20,10 @@ SCREEN = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
 class Session:
-    """The program in a 100x30 console, its output collected by a thread."""
+    """The program in a 120x30 console, its output collected by a thread."""
 
     def __init__(self):
-        self.process = PtyProcess.spawn([EXE], dimensions=(30, 100))
+        self.process = PtyProcess.spawn([EXE], dimensions=(30, 120))
         self.output = ""
         self.lock = threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()

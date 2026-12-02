@@ -30,7 +30,7 @@ jobs:
 
   # macOS on Apple Silicon, as the release builds it: the BSD tools (`script`, `sed`) are not Linux's.
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
         with:
