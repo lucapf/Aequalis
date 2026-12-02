@@ -3,7 +3,7 @@
 
 use super::keys::{Button, Key, Mouse, MouseKind};
 use super::render::Hit;
-use super::{currencies, history_panel, measures, search, settings, sizes, trivia, App, Keypad, Overlay, Part, Press, StatusKind, SCROLL_STEP};
+use super::{currencies, history_panel, measures, notes_panel, search, settings, sizes, trivia, App, Keypad, Overlay, Part, Press, StatusKind, SCROLL_STEP};
 
 /// A window of the toolbar (and Ctrl+K).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,6 +18,8 @@ pub enum Panel {
     Search,
     /// F5: the requests evaluated.
     History,
+    /// F7: the notes and tasks.
+    Notes,
 }
 
 impl Panel {
@@ -30,6 +32,7 @@ impl Panel {
             Panel::Settings => Overlay::Settings(settings::View::default()),
             Panel::Search => Overlay::Search(search::Search::default()),
             Panel::History => Overlay::History(super::history_panel::View::default()),
+            Panel::Notes => Overlay::Notes(notes_panel::View::default()),
         }
     }
 
@@ -44,6 +47,7 @@ impl Panel {
                 | (Panel::Settings, Some(Overlay::Settings(_)))
                 | (Panel::Search, Some(Overlay::Search(_)))
                 | (Panel::History, Some(Overlay::History(_)))
+                | (Panel::Notes, Some(Overlay::Notes(_)))
         )
     }
 }
@@ -60,12 +64,13 @@ pub struct Tool {
 }
 
 /// The toolbar, left to right.
-pub const TOOLBAR: [Tool; 7] = [
+pub const TOOLBAR: [Tool; 8] = [
     Tool { fkey: 2, alt: 'm', symbol: "󰑭", label: "Measures", action: Action::Open(Panel::Measures) },
     Tool { fkey: 3, alt: 'c', symbol: "󰄖", label: "Currencies", action: Action::Open(Panel::Currencies) },
     Tool { fkey: 4, alt: 'z', symbol: "󰩻󱗈", label: "Sizes", action: Action::Open(Panel::Sizes) },
     Tool { fkey: 5, alt: 'h', symbol: "󰋚", label: "History", action: Action::Open(Panel::History) },
     Tool { fkey: 6, alt: 't', symbol: "󰌶", label: "Trivia", action: Action::Open(Panel::Trivia) },
+    Tool { fkey: 7, alt: 'p', symbol: "󰒿", label: "Notes", action: Action::Open(Panel::Notes) },
     Tool { fkey: 9, alt: 'b', symbol: "󰘜", label: "Keys", action: Action::ToggleKeypad },
     Tool { fkey: 10, alt: 's', symbol: "󰢻", label: "", action: Action::Open(Panel::Settings) },
 ];
@@ -339,6 +344,7 @@ impl<'a> App<'a> {
             Some(Overlay::Sizes(v)) => v.selected = n,
             Some(Overlay::Search(s)) => s.selected = n,
             Some(Overlay::History(v)) => v.selected = n,
+            Some(Overlay::Notes(v)) => v.selected = n,
             Some(Overlay::Trivia(v)) if v.popup.is_none() => v.selected = n,
             Some(Overlay::Choice(_, selected)) => *selected = n,
             // The settings: a row being typed in is left as it is; with a list open, its n-th value.

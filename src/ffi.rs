@@ -622,6 +622,32 @@ pub extern "C" fn aequalis_profile_reset() {
     crate::profile::reset();
 }
 
+/// All notes, open and done: `{"notes":[{"id":0,"body":"buy milk","done":false,
+/// "updated_at":1234567890}]}`. Use `aequalis_view("note buy milk", true)` to create or change
+/// notes; call this after each such operation to refresh the UI.
+#[no_mangle]
+pub extern "C" fn aequalis_notes() -> *mut c_char {
+    give(notes())
+}
+
+pub fn notes() -> String {
+    let all = crate::notes::list(crate::notes::Filter::All);
+    let items: Vec<String> = all
+        .iter()
+        .map(|n| {
+            let done = if n.done { "true" } else { "false" };
+            format!(
+                r#"{{"id":{},"body":{},"done":{},"updated_at":{}}}"#,
+                n.id,
+                json::string(&n.body),
+                done,
+                n.updated_at
+            )
+        })
+        .collect();
+    format!(r#"{{"notes":[{}]}}"#, items.join(","))
+}
+
 /// Every currency, the most used first: `{"currencies":[{"code","name","symbols":[…],"countries":[…],
 /// "aliases":[…]}]}`; `countries`: the names of those that use it (`Italy`), `aliases`: their other
 /// names (`USA`), so a search finds a currency by its country, as requests do (`15 Italy UAE`).

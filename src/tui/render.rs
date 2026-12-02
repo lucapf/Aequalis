@@ -2,7 +2,7 @@
 //! styled cells, so the picker and the help can be drawn over the sections.
 //!
 //! ```text
-//!  F2 Measures  F3 Currencies  F4 󰩻󱗈 Sizes  F5 History  F6 Trivia  F9 Keys  F10 ⚙  ● online
+//!  F2 Measures  F3 Currencies  F4 󰩻󱗈 Sizes  F5 History  F6 Trivia  F7 Notes  F9 Keys  F10 ⚙  ● online
 //! ──────────────────────────────────────────────────────────────────────────────────
 //!    10 km mi            = 6.2137 mi
 //!    (10+12-3)/4Km Mi    = 2.9515 mi
@@ -576,6 +576,10 @@ fn band_content(app: &App, canvas: &mut Canvas, area: Area, keypad_on: bool, cur
             history_panel(app, v, canvas, area);
             *cursor = None;
         }
+        Some(Overlay::Notes(v)) => {
+            notes_panel(v, canvas, area);
+            *cursor = None;
+        }
         Some(Overlay::Search(s)) => {
             search(app, s, canvas, area);
             *cursor = None;
@@ -891,6 +895,7 @@ fn band_rows(app: &App, rows: usize) -> usize {
         Some(Overlay::Sizes(_)) => super::sizes::rows().len() + 2,
         Some(Overlay::Search(s)) => list_rows(app.found(&s.query).len()),
         Some(Overlay::History(v)) => list_rows(super::history_panel::matches(&app.history, &v.query).len()),
+        Some(Overlay::Notes(v)) => list_rows(super::notes_panel::matches(&aequalis::notes::list(aequalis::notes::Filter::All), &v.query).len()),
         Some(Overlay::Trivia(v)) => trivia_rows(v),
         _ if app.keypad != Keypad::Hidden && rows >= KEYPAD_FROM => KEYPAD_ROWS,
         _ => 1,
@@ -1143,6 +1148,9 @@ fn status(app: &App, canvas: &mut Canvas, row: usize) {
         }
         Some(Overlay::History(_)) => {
             (" HISTORY ", &[("type", "filter"), ("↑↓", "choose"), ("Enter", "recall"), ("Alt+Y", "copy result"), ("Del", "remove"), ("<Esc>", "back")])
+        }
+        Some(Overlay::Notes(_)) => {
+            (" NOTES ", &[("type", "filter"), ("↑↓", "choose"), ("Enter", "edit in bar"), ("Del", "delete"), ("<Esc>", "back")])
         }
         Some(Overlay::Search(_)) => (" SEARCH ", &[("type", "search"), ("↑↓", "choose"), ("Enter", "write"), ("<Esc>", "back")]),
         Some(Overlay::Currencies(_)) => (" CURRENCIES ", &[("type", "search"), ("↑↓", "choose"), ("Enter", "write"), ("<Esc>", "back")]),
@@ -1662,6 +1670,42 @@ fn history_panel(app: &App, v: &super::history_panel::View, canvas: &mut Canvas,
     }
 }
 
+/// The Notes panel: the filter line, then the notes (open first, then done), each with its body
+/// preview and buttons that recall it (↩) or delete it (✕). Del removes the selected one; Enter
+/// puts `note <id> ` in the bar for further editing.
+fn notes_panel(v: &super::notes_panel::View, canvas: &mut Canvas, area: Area) {
+    let notes = aequalis::notes::list(aequalis::notes::Filter::All);
+    let found = super::notes_panel::matches(&notes, &v.query);
+    let Area { top, left, width, height } = area;
+    let right = left + width - 1;
+    canvas.boxed(top, left, height, width, "Notes");
+    let col = canvas.put_within(top + 1, left + 2, right, "/ ", Style::Yellow);
+    let col = canvas.put_within(top + 1, col, right, &v.query, Style::Bold);
+    canvas.put_within(top + 1, col, right, "▏", Style::Yellow);
+    canvas.cells[top + 2][left + 1..right].fill(('─', Style::Dim));
+    canvas.cells[top + 2][left] = ('├', Style::Dim);
+    canvas.cells[top + 2][right] = ('┤', Style::Dim);
+    let visible = height - 4;
+    if found.is_empty() {
+        let what = if notes.is_empty() { "no notes yet — type 'note <text>' to add one" } else { "no note matches" };
+        canvas.put_within(top + 3, left + 2, right, what, Style::Dim);
+        return;
+    }
+    let offset = v.selected.saturating_sub(visible.saturating_sub(1));
+    for (n, &i) in found.iter().enumerate().skip(offset).take(visible) {
+        let row = top + 3 + n - offset;
+        let note = &notes[i];
+        let lit = n == v.selected;
+        canvas.hit(row, left + 1, width - 2, Target::Pick(n));
+        if lit {
+            canvas.cells[row][left + 1..right].fill((' ', Style::Lit));
+        }
+        let mark = if note.done { "✓" } else { "○" };
+        let preview = aequalis::notes::title(&note.body);
+        canvas.put_within(row, left + 1, right - 1, &format!(" {} #{:<3} {}", mark, note.id, preview), if lit { Style::Lit } else { Style::Plain });
+    }
+}
+
 /// The Currencies: the search line, then the currencies matching it (code, symbol, name).
 /// The rows of a search panel: the query, a rule, up to 8 matches, the borders.
 fn list_rows(found: usize) -> usize {
@@ -2037,6 +2081,7 @@ const HELP: &[(&str, &str)] = &[
     ("  F4  Alt-Z", "Sizes: shoes, then the systems (EU, US…)"),
     ("  F5  Alt-H", "History: recall, copy, remove a request"),
     ("  F6  Alt-T", "Trivia: useful values with a description"),
+    ("  F7  Alt-P", "Notes: open, edit, mark done, delete a note"),
     ("  F10  Alt-S", "Settings"),
     ("  F1  Alt-?", "this help"),
     ("  Alt-A", "about: version, memory, last online sync"),
@@ -2058,6 +2103,12 @@ const HELP: &[(&str, &str)] = &[
     ("  type  ↑/↓", "filter, choose a request (newest first)"),
     ("  Enter  Alt-Y  Del", "recall it, copy its result, remove it"),
     ("  ↩  ⧉  ✕  (click)", "the same; a click on the result copies it"),
+    ("Notes / Tasks (F7)", ""),
+    ("  type  ↑/↓", "filter, choose (open first, then done)"),
+    ("  Enter", "writes 'note <id> ' in the bar for editing"),
+    ("  Del", "delete the chosen note"),
+    ("  note <text>", "new note; task is an alias"),
+    ("  note <id>  edit / add / done / delete", ""),
     ("Measures", ""),
     ("  ↑/↓  j/k", "choose a class (Length, Temperature, …)"),
     ("  Enter  or its letter", "its units (D: Earth distance, then the places)"),
@@ -2186,11 +2237,11 @@ mod tests {
 
     #[test]
     fn sections() {
-        let (lines, cursor) = screen("10 km mi\n(100+20)/120\n100 + 20 sqft m", 14, 100);
+        let (lines, cursor) = screen("10 km mi\n(100+20)/120\n100 + 20 sqft m", 14, 115);
         assert_eq!(lines.len(), 14);
         // The toolbar, then a rule, the history as a scrollback (newest at the bottom), a rule,
         // the request line, its result and suggestions, a rule, the status line.
-        assert!(lines[0].starts_with(" F2 󰑭 Measures  F3 󰄖 Currencies  F4 󰩻󱗈 Sizes  F5 󰋚 History  F6 󰌶 Trivia  F9 󰘜 Keys  F10 󰢻 "), "{}", lines[0]);
+        assert!(lines[0].starts_with(" F2 󰑭 Measures  F3 󰄖 Currencies  F4 󰩻󱗈 Sizes  F5 󰋚 History  F6 󰌶 Trivia  F7 󰒿 Notes  F9 󰘜 Keys  F10 󰢻 "), "{}", lines[0]);
         assert!(lines[1].chars().all(|c| c == '─'), "{}", lines[1]);
         assert!(lines[2..7].iter().all(|l| !l.contains("km")), "{lines:?}");
         assert!(lines[7].starts_with("    10 km mi      = 6.2137 mi"), "{}", lines[7]);
@@ -2209,8 +2260,8 @@ mod tests {
     #[test]
     fn toolbar() {
         // The online indicator at the right; the open window lit (the style, not the text).
-        let (lines, _) = screen("", 12, 100);
-        assert!(lines[0].starts_with(" F2 󰑭 Measures  F3 󰄖 Currencies  F4 󰩻󱗈 Sizes  F5 󰋚 History  F6 󰌶 Trivia  F9 󰘜 Keys  F10 󰢻 "), "{}", lines[0]);
+        let (lines, _) = screen("", 12, 120);
+        assert!(lines[0].starts_with(" F2 󰑭 Measures  F3 󰄖 Currencies  F4 󰩻󱗈 Sizes  F5 󰋚 History  F6 󰌶 Trivia  F7 󰒿 Notes  F9 󰘜 Keys  F10 󰢻 "), "{}", lines[0]);
         assert!(lines[0].contains('●') || lines[0].contains('○'), "{}", lines[0]);
         let lit = |keys: &str, cols: usize| {
             let config = Config::default();
@@ -2219,38 +2270,40 @@ mod tests {
             let top = render(&app, 24, cols).lines.remove(0);
             top.split("\x1b[0m").filter(|part| part.starts_with("\x1b[1;30;43m")).map(plain).collect::<Vec<_>>()
         };
-        assert!(lit("", 100).is_empty());
-        assert_eq!(lit("<F2>", 100), [" F2 󰑭 Measures"]);
-        assert_eq!(lit("<A-c>", 100), [" F3 󰄖 Currencies"]);
-        assert_eq!(lit("<F4>", 100), [" F4 󰩻󱗈 Sizes"]);
-        assert_eq!(lit("<A-z>", 100), [" F4 󰩻󱗈 Sizes"]);
-        assert_eq!(lit("<F6>", 100), [" F6 󰌶 Trivia"]);
-        assert_eq!(lit("<F10>", 100), [" F10 󰢻"]);
+        assert!(lit("", 120).is_empty());
+        assert_eq!(lit("<F2>", 120), [" F2 󰑭 Measures"]);
+        assert_eq!(lit("<A-c>", 120), [" F3 󰄖 Currencies"]);
+        assert_eq!(lit("<F4>", 120), [" F4 󰩻󱗈 Sizes"]);
+        assert_eq!(lit("<A-z>", 120), [" F4 󰩻󱗈 Sizes"]);
+        assert_eq!(lit("<F6>", 120), [" F6 󰌶 Trivia"]);
+        assert_eq!(lit("<F7>", 120), [" F7 󰒿 Notes"]);
+        assert_eq!(lit("<A-p>", 120), [" F7 󰒿 Notes"]);
+        assert_eq!(lit("<F10>", 120), [" F10 󰢻"]);
         // The keypad's key is lit while the keypad is shown: it says how to bring it, and back.
-        assert_eq!(lit("<F9>", 100), [" F9 󰘜 Keys"]);
-        assert_eq!(lit("<A-b>", 100), [" F9 󰘜 Keys"]);
-        assert!(lit("<F9><F9>", 100).is_empty(), "hidden again");
-        assert!(lit("<F9><F2>", 100).iter().all(|l| l != " F9 󰘜 Keys"), "a panel has taken the band");
-        assert_eq!(lit("1\n<F5>", 100), [" F5 󰋚 History"], "the history in focus");
-        assert!(lit("<F1>", 100).is_empty(), "the help is not on the toolbar");
+        assert_eq!(lit("<F9>", 120), [" F9 󰘜 Keys"]);
+        assert_eq!(lit("<A-b>", 120), [" F9 󰘜 Keys"]);
+        assert!(lit("<F9><F9>", 120).is_empty(), "hidden again");
+        assert!(lit("<F9><F2>", 120).iter().all(|l| l != " F9 󰘜 Keys"), "a panel has taken the band");
+        assert_eq!(lit("1\n<F5>", 120), [" F5 󰋚 History"], "the history in focus");
+        assert!(lit("<F1>", 120).is_empty(), "the help is not on the toolbar");
         // The Measures' unit keys are the Measures'.
-        assert_eq!(lit("<F2>L", 100), [" F2 󰑭 Measures"]);
-        // From 100 columns the names, with room for the online indicator; at 80 the symbols and the
+        assert_eq!(lit("<F2>L", 120), [" F2 󰑭 Measures"]);
+        // From 120 columns the names, with room for the online indicator; at 80 the symbols and the
         // indicator.
-        let (lines, _) = screen("", 12, 100);
-        assert!(lines[0].starts_with(" F2 󰑭 Measures  F3 󰄖 Currencies  F4 󰩻󱗈 Sizes  F5 󰋚 History  F6 󰌶 Trivia  F9 󰘜 Keys  F10 󰢻"), "{}", lines[0]);
+        let (lines, _) = screen("", 12, 120);
+        assert!(lines[0].starts_with(" F2 󰑭 Measures  F3 󰄖 Currencies  F4 󰩻󱗈 Sizes  F5 󰋚 History  F6 󰌶 Trivia  F7 󰒿 Notes  F9 󰘜 Keys  F10 󰢻"), "{}", lines[0]);
         let (lines, _) = screen("", 12, 80);
-        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F9 󰘜  F10 󰢻"), "{}", lines[0]);
+        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F7 󰒿  F9 󰘜  F10 󰢻"), "{}", lines[0]);
         assert!(lines[0].contains('●') || lines[0].contains('○'), "the indicator at 80 columns: {}", lines[0]);
         // Narrower: the symbols, then the keys alone.
         let (lines, _) = screen("", 12, 61);
-        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F9 󰘜  F10 󰢻"), "{}", lines[0]);
-        let (lines, _) = screen("", 12, 44);
-        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F9 󰘜  F10 󰢻"), "the symbols from 44 columns: {}", lines[0]);
-        let (lines, _) = screen("", 12, 43);
-        assert!(lines[0].starts_with(" F2  F3  F4  F5  F6  F9  F10"), "{}", lines[0]);
+        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F7 󰒿  F9 󰘜  F10 󰢻"), "{}", lines[0]);
+        let (lines, _) = screen("", 12, 50);
+        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F7 󰒿  F9 󰘜  F10 󰢻"), "the symbols from 50 columns: {}", lines[0]);
+        let (lines, _) = screen("", 12, 49);
+        assert!(lines[0].starts_with(" F2  F3  F4  F5  F6  F7  F9  F10"), "{}", lines[0]);
         let (lines, _) = screen("", 12, 40);
-        assert!(lines[0].starts_with(" F2  F3  F4  F5  F6  F9  F10"), "{}", lines[0]);
+        assert!(lines[0].starts_with(" F2  F3  F4  F5  F6  F7  F9  F10"), "{}", lines[0]);
     }
 
     #[test]
@@ -2632,16 +2685,16 @@ mod tests {
             plain(&render(&app, 12, cols).lines[0])
         };
         // Top right, on the toolbar's line; "not synced" before the first sync.
-        assert!(top(Status::Checking, 110).ends_with(" ○ not synced"), "{}", top(Status::Checking, 110));
+        assert!(top(Status::Checking, 120).ends_with(" ○ not synced"), "{}", top(Status::Checking, 120));
         // With how long ago the last sync was.
-        assert!(top(Status::Online, 130).ends_with(" ● online (2h old)"), "{}", top(Status::Online, 130));
-        assert!(top(Status::Offline, 130).ends_with(" ● offline (never synced)"), "{}", top(Status::Offline, 130));
-        assert!(top(Status::Forced, 130).ends_with(" ● offline (forced, never synced)"), "{}", top(Status::Forced, 130));
-        // At 80 columns the toolbar's symbols leave room for the whole label.
+        assert!(top(Status::Online, 150).ends_with(" ● online (2h old)"), "{}", top(Status::Online, 150));
+        assert!(top(Status::Offline, 150).ends_with(" ● offline (never synced)"), "{}", top(Status::Offline, 150));
+        assert!(top(Status::Forced, 150).ends_with(" ● offline (forced, never synced)"), "{}", top(Status::Forced, 150));
+        // At 80 columns the symbols (50 cols) leave room for the medium label; at 90, the full one.
         assert!(top(Status::Online, 80).ends_with(" ● online (2h old)"), "{}", top(Status::Online, 80));
-        assert!(top(Status::Forced, 80).ends_with(" ● offline (forced, never synced)"), "{}", top(Status::Forced, 80));
-        // Narrow: the short label, else none.
-        assert!(top(Status::Forced, 60).ends_with(" ● offline"), "{}", top(Status::Forced, 60));
+        assert!(top(Status::Forced, 90).ends_with(" ● offline (forced, never synced)"), "{}", top(Status::Forced, 90));
+        // Narrow: the short label (from 65 cols: start=53>50), else none.
+        assert!(top(Status::Forced, 65).ends_with(" ● offline"), "{}", top(Status::Forced, 65));
         assert!(top(Status::Forced, 40).ends_with(" F10"), "{}", top(Status::Forced, 40));
     }
 
@@ -2684,7 +2737,7 @@ mod tests {
 
     #[test]
     fn help_fits_80_columns() {
-        let (lines, _) = screen("<F1>", 70, 80);
+        let (lines, _) = screen("<F1>", 90, 80);
         for (keys, what) in HELP {
             let text = keys.trim().to_string();
             assert!(text.is_empty() || lines.iter().any(|l| l.contains(&text)), "{text}");
@@ -2841,15 +2894,15 @@ mod tests {
     fn clicking_the_toolbar() {
         let config = Config::default();
         let opts = OPTS;
-        let app = clicked(&config, &opts, "", (24, 100), &["F3 󰄖 Currencies"]);
+        let app = clicked(&config, &opts, "", (24, 120), &["F3 󰄖 Currencies"]);
         assert!(matches!(app.overlay, Some(Overlay::Currencies(_))));
         // The same entry again closes it, as the key does.
-        let app = clicked(&config, &opts, "", (24, 100), &["F3 󰄖 Currencies", "F3 󰄖 Currencies"]);
+        let app = clicked(&config, &opts, "", (24, 120), &["F3 󰄖 Currencies", "F3 󰄖 Currencies"]);
         assert!(app.overlay.is_none());
-        let app = clicked(&config, &opts, "", (24, 100), &["F2 󰑭 Measures"]);
+        let app = clicked(&config, &opts, "", (24, 120), &["F2 󰑭 Measures"]);
         assert!(matches!(app.overlay, Some(Overlay::Measures(_))));
         // The Keys entry shows the keyboard.
-        let app = clicked(&config, &opts, "", (24, 100), &["F9 󰘜 Keys"]);
+        let app = clicked(&config, &opts, "", (24, 120), &["F9 󰘜 Keys"]);
         assert!(app.keypad != Keypad::Hidden);
         // Short names at 61 columns are still clickable.
         let app = clicked(&config, &opts, "", (24, 61), &["F6 󰌶"]);
@@ -2907,22 +2960,22 @@ mod tests {
         let config = Config::default();
         let opts = OPTS;
         // Measures → a class → a unit (the source), a second click on a unit (the target).
-        let app = clicked(&config, &opts, "10 ", (24, 100), &["F2 󰑭 Measures", "Length", "km", "Imperial", " mi "]);
+        let app = clicked(&config, &opts, "10 ", (24, 120), &["F2 󰑭 Measures", "Length", "km", "Imperial", " mi "]);
         assert_eq!(app.line.text(), "10 km mi ");
         // The unit keys' second tab.
-        let app = clicked(&config, &opts, "<F2>L", (24, 100), &["Imperial"]);
+        let app = clicked(&config, &opts, "<F2>L", (24, 120), &["Imperial"]);
         assert!(matches!(&app.overlay, Some(Overlay::Picker(p)) if p.tab == System::Imperial));
         // Currencies and the search: a click writes the code, like Enter.
-        let app = clicked(&config, &opts, "<F3>", (24, 100), &["JPY"]);
+        let app = clicked(&config, &opts, "<F3>", (24, 120), &["JPY"]);
         assert_eq!((app.line.text().as_str(), app.overlay.is_none()), ("1 JPY ", true), "{}", app.line.text());
-        let app = clicked(&config, &opts, "<C-k>yen", (24, 100), &["JPY"]);
+        let app = clicked(&config, &opts, "<C-k>yen", (24, 120), &["JPY"]);
         assert_eq!(app.line.text(), "1 JPY ");
-        let app = clicked(&config, &opts, "<C-k>kilomet", (24, 100), &["km       kilometre"]);
+        let app = clicked(&config, &opts, "<C-k>kilomet", (24, 120), &["km       kilometre"]);
         assert_eq!(app.line.text(), "1 km ");
         // The Trivia: a section's tab, an entry's details.
-        let app = clicked(&config, &opts, "<F6>", (24, 100), &["Space"]);
+        let app = clicked(&config, &opts, "<F6>", (24, 120), &["Space"]);
         assert!(matches!(&app.overlay, Some(Overlay::Trivia(v)) if v.section == 1), "second section");
-        let app = clicked(&config, &opts, "<F6>", (24, 100), &["Distance between places"]);
+        let app = clicked(&config, &opts, "<F6>", (24, 120), &["Distance between places"]);
         assert!(matches!(&app.overlay, Some(Overlay::Trivia(v)) if v.popup.is_some()), "details");
     }
 
@@ -3040,7 +3093,7 @@ mod tests {
         // the right edge; no keyboard (too short for it).
         let (lines, _) = screen("10 km mi", 12, 40);
         assert!(lines.iter().all(|l| l.chars().count() <= 40), "{}", lines.join("\n"));
-        assert!(lines[0].starts_with(" F2  F3  F4  F5  F6  F9  F10"), "keys only: {}", lines[0]);
+        assert!(lines[0].starts_with(" F2  F3  F4  F5  F6  F7  F9  F10"), "keys only: {}", lines[0]);
         assert!(lines.iter().any(|l| l.ends_with("= 6.2137 mi ⧉")), "{}", lines.join("\n"));
         let (lines, _) = screen("<F9>", 12, 40);
         assert!(!lines.join("\n").contains("Basic"));
@@ -3050,7 +3103,7 @@ mod tests {
         assert!(lines.iter().all(|l| l.chars().count() <= 50));
         // From 61 columns the toolbar has short names.
         let (lines, _) = screen("", 20, 61);
-        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F9 󰘜  F10 󰢻"), "{}", lines[0]);
+        assert!(lines[0].starts_with(" F2 󰑭  F3 󰄖  F4 󰩻󱗈  F5 󰋚  F6 󰌶  F7 󰒿  F9 󰘜  F10 󰢻"), "{}", lines[0]);
     }
 
     #[test]

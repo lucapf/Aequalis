@@ -27,6 +27,7 @@ pub mod locale;
 pub mod machine;
 pub mod memory;
 pub mod network;
+pub mod notes;
 pub mod notify;
 pub mod numbers;
 pub mod online;
@@ -552,6 +553,10 @@ fn convert_one(config: &Config, opts: &Options, tokens: &[&str]) -> Result<Outpu
     let input = spaced(tokens);
     if input.trim().is_empty() {
         return usage(EXPECTED);
+    }
+    // Notes and tasks: `note buy milk`, `notes`, `note 1 done`, etc.
+    if let Some(result) = notes::handle(&input) {
+        return result;
     }
     // The calendar: `cal`, `cal march 2027`, `cal 2027 de fr`.
     let now = time::now().civil();

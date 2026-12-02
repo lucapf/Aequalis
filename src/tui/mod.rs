@@ -1,10 +1,10 @@
 //! Interactive mode: `aequalis` with no arguments in a terminal.
 //!
 //! Sections, top to bottom: the toolbar (F2 Measures, F3 Currencies, F4 Sizes, F5 History, F6 Trivia,
-//! F10 Settings), the history of expressions and results as a scrollback, the request line with
+//! F7 Notes, F10 Settings), the history of expressions and results as a scrollback, the request line with
 //! its live result and suggestions, the band (the keypad when asked for, or the panel of a
 //! window, which takes the rows it needs), and a status line. There are no modes: typing always edits
-//! the request. Every toolbar entry has an Alt letter too (Alt+M, C, Z, H, T, B, S), for terminals that
+//! the request. Every toolbar entry has an Alt letter too (Alt+M, C, Z, H, T, B, P, S), for terminals that
 //! keep the function keys; F1 / Alt+? is the help, Ctrl+K searches the units and the currencies, F9 shows the
 //! keypad (Basic, then Sci) and hides it, Alt+Y copies the result, Alt+N writes `now`, Ctrl+Q quits. ↑ ↓ recall earlier requests
 //! as in a shell; F5 puts the history in focus (↑ ↓ choose, Enter recalls, Alt+Y copies, Del
@@ -22,6 +22,7 @@ mod currencies;
 mod editor;
 mod history_panel;
 mod keys;
+mod notes_panel;
 mod measures;
 mod picker;
 mod render;
@@ -82,6 +83,8 @@ pub enum Overlay {
     Search(search::Search),
     /// F5: the requests evaluated, to recall, copy or remove.
     History(history_panel::View),
+    /// F7: the notes and tasks, to open, edit, mark done, or delete.
+    Notes(notes_panel::View),
     /// `A`: the logo, the version, memory, the last online sync.
     About,
     /// `O`: the settings.
@@ -103,6 +106,7 @@ impl Overlay {
                 | Overlay::Trivia(_)
                 | Overlay::Search(_)
                 | Overlay::History(_)
+                | Overlay::Notes(_)
         )
     }
 }
@@ -785,6 +789,7 @@ impl<'a> App<'a> {
             Some(Overlay::Trivia(_)) => self.trivia_key(key),
             Some(Overlay::Search(_)) => self.search_key(key),
             Some(Overlay::History(_)) => self.history_key(key),
+            Some(Overlay::Notes(_)) => self.notes_key(key),
             Some(Overlay::Settings(_)) => self.settings_key(key),
             Some(Overlay::About) => {
                 if matches!(key, Key::Esc | Key::Enter | Key::Char('a' | 'A' | 'q')) {
@@ -958,6 +963,63 @@ impl<'a> App<'a> {
                 if let Some(&i) = found.get(v.selected) {
                     self.history.remove(i);
                     v.selected = v.selected.min(found.len().saturating_sub(2));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The Notes panel's keys: typing filters, ↑ ↓ choose, Enter puts `note <id> ` in the line,
+    /// Del removes the note, Esc closes.
+    fn notes_key(&mut self, key: Key) {
+        let notes = aequalis::notes::list(aequalis::notes::Filter::All);
+        let query = match &self.overlay {
+            Some(Overlay::Notes(v)) => v.query.clone(),
+            _ => return,
+        };
+        let found = notes_panel::matches(&notes, &query);
+        let selected = match &self.overlay {
+            Some(Overlay::Notes(v)) => v.selected,
+            _ => return,
+        };
+        match key {
+            Key::Esc => self.overlay = None,
+            Key::Char(c) => {
+                if let Some(Overlay::Notes(v)) = &mut self.overlay {
+                    v.query.push(c);
+                    v.selected = 0;
+                }
+            }
+            Key::Backspace => {
+                if let Some(Overlay::Notes(v)) = &mut self.overlay {
+                    v.query.pop();
+                    v.selected = 0;
+                }
+            }
+            Key::Down | Key::Tab | Key::Ctrl('n') if !found.is_empty() => {
+                if let Some(Overlay::Notes(v)) = &mut self.overlay {
+                    v.selected = (selected + 1) % found.len();
+                }
+            }
+            Key::Up | Key::BackTab | Key::Ctrl('p') if !found.is_empty() => {
+                if let Some(Overlay::Notes(v)) = &mut self.overlay {
+                    v.selected = (selected + found.len() - 1) % found.len();
+                }
+            }
+            Key::Enter => {
+                if let Some(&i) = found.get(selected) {
+                    let id = notes[i].id;
+                    self.line.set(&format!("note {} ", id));
+                    self.overlay = None;
+                }
+            }
+            Key::Delete => {
+                if let Some(&i) = found.get(selected) {
+                    let id = notes[i].id;
+                    aequalis::notes::remove(id);
+                    if let Some(Overlay::Notes(v)) = &mut self.overlay {
+                        v.selected = v.selected.min(found.len().saturating_sub(2));
+                    }
                 }
             }
             _ => {}
@@ -1496,9 +1558,12 @@ mod tests {
         assert!(matches!(app.overlay, Some(Overlay::Measures(_))));
         app.handle(Key::Alt('c'));
         assert!(matches!(app.overlay, Some(Overlay::Currencies(_))));
-        // Unbound function keys do nothing.
+        // F7 opens Notes from inside another panel.
         app.handle(Key::F(7));
-        assert!(matches!(app.overlay, Some(Overlay::Currencies(_))));
+        assert!(matches!(app.overlay, Some(Overlay::Notes(_))));
+        // Unbound function keys do nothing.
+        app.handle(Key::F(11));
+        assert!(matches!(app.overlay, Some(Overlay::Notes(_))));
     }
 
     #[test]
