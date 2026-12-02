@@ -292,12 +292,14 @@ pub enum CliError {
     /// the place to go to). A UI shows it as a hint; exit code 2. With the results it already has
     /// (`42 eu`: the shoe sizes, while the currency to convert to is missing).
     Incomplete(String, Vec<Extra>),
+    /// Pre-fill the input field with this text so the operator can edit it in place.
+    Fill(String),
 }
 
 impl std::fmt::Display for CliError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            CliError::Usage(msg) | CliError::Incomplete(msg, _) => f.write_str(msg),
+            CliError::Usage(msg) | CliError::Incomplete(msg, _) | CliError::Fill(msg) => f.write_str(msg),
             CliError::Convert(e) => write!(f, "{e}"),
             CliError::Ambiguous(a) => f.write_str(&a.message()),
         }
@@ -318,7 +320,7 @@ impl CliError {
     pub fn exit_code(&self) -> u8 {
         match self {
             CliError::Convert(_) => 1,
-            CliError::Usage(_) | CliError::Ambiguous(_) | CliError::Incomplete(..) => 2,
+            CliError::Usage(_) | CliError::Ambiguous(_) | CliError::Incomplete(..) | CliError::Fill(_) => 2,
         }
     }
 }

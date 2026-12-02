@@ -183,6 +183,7 @@ fn shown(request: &str, submitted: bool, result: &Result<Output, CliError>) -> S
         }
         Err(_) if crate::typing(request, submitted) => Object::new().str("show", "none"),
         Err(CliError::Incomplete(hint, _)) => Object::new().str("show", "hint").str("message", hint),
+        Err(CliError::Fill(text)) => Object::new().str("show", "fill").str("fill", text),
         Err(CliError::Ambiguous(a)) => {
             let choices: Vec<String> = a
                 .choices

@@ -289,6 +289,35 @@ pub fn handle(request: &str, submitted: bool) -> Option<Result<crate::Output, cr
             Some(Ok(crate::Output { stdout: lines.join("\n"), formatted: true, ..crate::Output::default() }))
         }
         Some(&second) => {
+            // `note edit <id> [<new text>]` → edit in place.
+            if second.eq_ignore_ascii_case("edit") {
+                let id_str = words.get(2).copied().unwrap_or("");
+                let id: u64 = match id_str.parse() {
+                    Ok(n) => n,
+                    Err(_) => return Some(Err(crate::CliError::Usage(format!("use: {} edit <id> [<new text>]", word.to_lowercase())))),
+                };
+                let not_found = || crate::CliError::Usage(format!("{} #{} not found", word, id));
+                let new_body = words.get(3..).map(|s| s.join(" ")).unwrap_or_default();
+                if new_body.is_empty() {
+                    // No new text: show current content as hint (as-typed) or fill the input (submitted).
+                    return Some(match get(id) {
+                        None => Err(not_found()),
+                        Some(n) if submitted => Err(crate::CliError::Fill(format!("{} edit {} {}", word.to_lowercase(), id, n.body))),
+                        Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} — Enter to edit", word, id, title(&n.body)), vec![])),
+                    });
+                }
+                // New text provided: preview (as-typed) or save (submitted).
+                if !submitted {
+                    return Some(match get(id) {
+                        Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} → {} · Enter to update", word, id, title(&n.body), title(&new_body)), vec![])),
+                        None => Err(not_found()),
+                    });
+                }
+                return Some(match update(id, &new_body) {
+                    true => Ok(crate::Output { stdout: format!("{} #{} updated: {}", word, id, title(&new_body)), formatted: true, ..crate::Output::default() }),
+                    false => Err(not_found()),
+                });
+            }
             // `note delete 1-5` or `note delete 1,2,3,4,5` → bulk delete.
             if second.eq_ignore_ascii_case("delete") || second.eq_ignore_ascii_case("del") {
                 let spec = words.get(2).copied().unwrap_or("");
@@ -368,42 +397,8 @@ fn handle_id(word: &str, id: u64, words: &[&str], submitted: bool) -> Result<cra
                 Err(not_found())
             }
         }
-        Some(op) if op.eq_ignore_ascii_case("edit") => {
-            let body = words[3..].join(" ");
-            if body.is_empty() {
-                return Err(crate::CliError::Usage(format!("use: {} {} edit <new text>", word.to_lowercase(), id)));
-            }
-            if !submitted {
-                return match get(id) {
-                    Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} → {} · Enter to update", word, id, title(&n.body), title(&body)), vec![])),
-                    None => Err(not_found()),
-                };
-            }
-            if update(id, &body) {
-                Ok(crate::Output { stdout: format!("{} #{} updated: {}", word, id, title(&body)), formatted: true, ..crate::Output::default() })
-            } else {
-                Err(not_found())
-            }
-        }
-        Some(op) if op.eq_ignore_ascii_case("add") => {
-            let text = words[3..].join(" ");
-            if text.is_empty() {
-                return Err(crate::CliError::Usage(format!("use: {} {} add <text to append>", word.to_lowercase(), id)));
-            }
-            if !submitted {
-                return match get(id) {
-                    Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} + {} · Enter to append", word, id, title(&n.body), title(&text)), vec![])),
-                    None => Err(not_found()),
-                };
-            }
-            if append(id, &text) {
-                Ok(crate::Output { stdout: format!("{} #{} updated", word, id), formatted: true, ..crate::Output::default() })
-            } else {
-                Err(not_found())
-            }
-        }
         Some(op) => Err(crate::CliError::Usage(format!(
-            "unknown operation `{op}` for {} #{id} — use: edit, add, done, delete, del",
+            "unknown operation `{op}` for {} #{id} — use: done, delete, del",
             word.to_lowercase()
         ))),
     }
@@ -496,17 +491,20 @@ mod tests {
         // Show one.
         let r = handle(&format!("note {id_a}"), true).unwrap().unwrap();
         assert!(r.stdout.contains("buy milk"), "{}", r.stdout);
-        // Edit preview.
-        let hint = handle(&format!("note {id_a} edit pick up the kids"), false).unwrap().unwrap_err();
+        // Edit: `note edit <id>` alone → Fill (pre-fills input for in-place editing).
+        let hint = handle(&format!("note edit {id_a}"), false).unwrap().unwrap_err();
+        assert!(hint.to_string().contains("Enter to edit") && hint.to_string().contains("buy milk"), "{}", hint);
+        let fill = handle(&format!("note edit {id_a}"), true).unwrap().unwrap_err();
+        assert!(matches!(fill, crate::CliError::Fill(_)), "submitted edit alone must return Fill");
+        assert_eq!(get(id_a).unwrap().body, "buy milk", "fill must not mutate");
+        // Edit preview (new text typed).
+        let hint = handle(&format!("note edit {id_a} pick up the kids"), false).unwrap().unwrap_err();
         assert!(hint.to_string().contains("Enter to update"), "{}", hint);
         assert_eq!(get(id_a).unwrap().body, "buy milk", "preview must not update");
-        // Edit.
-        let r = handle(&format!("note {id_a} edit pick up the kids"), true).unwrap().unwrap();
+        // Edit: execute.
+        let r = handle(&format!("note edit {id_a} pick up the kids"), true).unwrap().unwrap();
         assert!(r.stdout.contains("updated"), "{}", r.stdout);
         assert_eq!(get(id_a).unwrap().body, "pick up the kids");
-        // Append.
-        handle(&format!("note {id_a} add and also bread"), true).unwrap().unwrap();
-        assert!(get(id_a).unwrap().body.contains("also bread"));
         // Mark done.
         handle(&format!("note {id_a} done"), true).unwrap().unwrap();
         assert!(get(id_a).unwrap().done);

@@ -1136,6 +1136,11 @@ impl<'a> App<'a> {
         let tokens: Vec<&str> = input.split_whitespace().collect();
         let submit_opts = Options { positional: Vec::new(), precision: self.opts.precision, silent: self.opts.silent, verbose: self.opts.verbose, submitted: true };
         let evaluation = convert_request(self.config, &submit_opts, &tokens);
+        // A fill response pre-loads the input for in-place editing (e.g. `note edit 3`).
+        if let Err(aequalis::CliError::Fill(text)) = &evaluation {
+            self.line.set(text);
+            return;
+        }
         let (result, status) = match &evaluation {
             // An ambiguous request: ask which reading is meant (the popup), nothing is added yet.
             Err(aequalis::CliError::Ambiguous(a)) => {
