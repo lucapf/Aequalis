@@ -2185,7 +2185,7 @@ mod tests {
 
     /// Types `keys` (`\n` = Enter, `\t` = Tab, `\x1b` = Esc; `<F2>`, `<A-m>`, `<C-k>`, `<Esc>`,
     /// `<Up>`, `<Down>` for the other keys) and renders.
-    const OPTS: Options<'static> = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+    const OPTS: Options<'static> = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
 
     fn app_after<'a>(config: &'a Config, opts: &'a Options<'a>, keys: &str) -> App<'a> {
         app_after_in(config, opts, keys, (24, 80))
@@ -2229,7 +2229,7 @@ mod tests {
     fn screen(keys: &str, rows: usize, cols: usize) -> (Vec<String>, Option<(usize, usize)>) {
         let config = Config::default();
         // Verbose: the status line shows the notes.
-        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: true };
+        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: true, submitted: false };
         let app = app_after_in(&config, &opts, keys, (rows, cols));
         let frame = render(&app, rows, cols);
         (frame.lines.iter().map(|l| plain(l)).collect(), frame.cursor)
@@ -2548,7 +2548,7 @@ mod tests {
     fn card_contents() {
         // Base unit, no aliases, data, temperature, imperial.
         let config = Config::default();
-        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
         let card = |category: &str, symbol: &str| {
             let app = App::new(&config, &opts);
             let cat = config.categories.iter().find(|c| c.name == category).unwrap();
@@ -2672,7 +2672,7 @@ mod tests {
         use aequalis::network::Status;
         use aequalis::online::Data;
         let config = Config::default();
-        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
         // The status comes from the last sync (no probing); forced by the offline setting.
         let top = |status: Status, cols: usize| {
             let mut app = App::new(&config, &opts);
@@ -3344,7 +3344,7 @@ mod tests {
     #[ignore = "a measure, not a check"]
     fn keystroke_cost() {
         let config = Config::default();
-        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
         let typed = |input: &str| {
             let mut app = App::new(&config, &opts);
             let started = std::time::Instant::now();
@@ -3367,7 +3367,7 @@ mod tests {
     #[test]
     fn keypad_lights_the_key_typed() {
         let config = Config::default();
-        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
         let mut app = App::new(&config, &opts);
         app.keypad = Keypad::Basic;
         // The lit key, the lit tab of the keypad (Basic), and the toolbar's Keys.
@@ -3417,7 +3417,7 @@ mod tests {
     #[test]
     fn frames_fill_the_width_without_erasing() {
         let config = Config::default();
-        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+        let opts = Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
         let app = App::new(&config, &opts);
         for (rows, cols) in [(24, 80), (12, 40), (8, 40)] {
             let frame = render(&app, rows, cols);

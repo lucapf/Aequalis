@@ -115,7 +115,7 @@ pub fn view(request: &str, submitted: bool) -> String {
         Some(e) => (Err(CliError::Usage(format!("{e} (fix it in Settings)"))), Vec::new(), None),
         None => {
             let tokens: Vec<&str> = request.split_whitespace().collect();
-            let options = crate::Options { positional: Vec::new(), precision: crate::settings::current().precision(), silent: false, verbose: false };
+            let options = crate::Options { positional: Vec::new(), precision: crate::settings::current().precision(), silent: false, verbose: false, submitted };
             (crate::convert_request(config, &options, &tokens), crate::notify::current(), crate::grouping(request))
         }
     };

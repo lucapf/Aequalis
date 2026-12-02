@@ -433,6 +433,8 @@ pub struct Options<'a> {
     pub silent: bool,
     /// `-v`: the notes (how a date was read, the grouping used) and the ISO side of date results.
     pub verbose: bool,
+    /// Enter was pressed: mutations (save, delete, done, edit) are executed; before that, a preview.
+    pub submitted: bool,
 }
 
 pub enum Parsed<'a> {
@@ -505,7 +507,7 @@ pub fn parse_options<'a>(config: &Config, args: &'a [String]) -> Result<Parsed<'
             _ => return usage(format!("unknown option `{arg}`")),
         }
     }
-    Ok(Parsed::Convert(Options { positional, precision, silent, verbose }))
+    Ok(Parsed::Convert(Options { positional, precision, silent, verbose, submitted: false }))
 }
 
 /// Converts one request: `<value> <from> <to>`, `<value><from> <to>`, or `<value>` alone (a calculation);
@@ -555,7 +557,7 @@ fn convert_one(config: &Config, opts: &Options, tokens: &[&str]) -> Result<Outpu
         return usage(EXPECTED);
     }
     // Notes and tasks: `note buy milk`, `notes`, `note 1 done`, etc.
-    if let Some(result) = notes::handle(&input) {
+    if let Some(result) = notes::handle(&input, opts.submitted) {
         return result;
     }
     // The calendar: `cal`, `cal march 2027`, `cal 2027 de fr`.

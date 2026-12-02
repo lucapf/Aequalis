@@ -178,6 +178,19 @@ pub fn remove(id: u64) -> bool {
     })
 }
 
+/// Delete several notes by id. Returns the count of notes actually removed.
+pub fn remove_many(ids: &[u64]) -> usize {
+    with(|s| {
+        let before = s.items.len();
+        s.items.retain(|n| !ids.contains(&n.id));
+        let removed = before - s.items.len();
+        if removed > 0 {
+            flush(&s.items);
+        }
+        removed
+    })
+}
+
 /// Get a single note by ID.
 pub fn get(id: u64) -> Option<Note> {
     with(|s| s.items.iter().find(|n| n.id == id).cloned())
@@ -205,9 +218,25 @@ pub fn list(filter: Filter) -> Vec<Note> {
     })
 }
 
+/// Parse `s` as a comma-separated list (`1,3,5`) or a range (`1-5`), returning the ids.
+fn parse_ids(s: &str) -> Option<Vec<u64>> {
+    if s.contains(',') {
+        let ids: Option<Vec<u64>> = s.split(',').map(|p| p.trim().parse::<u64>().ok()).collect();
+        ids.filter(|v| !v.is_empty())
+    } else if let Some((a, b)) = s.split_once('-') {
+        let lo: u64 = a.trim().parse().ok()?;
+        let hi: u64 = b.trim().parse().ok()?;
+        if lo > hi { return None; }
+        Some((lo..=hi).collect())
+    } else {
+        None
+    }
+}
+
 /// Handle a `note`/`task`/`notes`/`tasks` request. Returns `Some` when the request is a note
 /// command, `None` when it is not and the caller should continue.
-pub fn handle(request: &str) -> Option<Result<crate::Output, crate::CliError>> {
+/// `submitted`: Enter was pressed; mutations execute only then, otherwise a preview is returned.
+pub fn handle(request: &str, submitted: bool) -> Option<Result<crate::Output, crate::CliError>> {
     let words: Vec<&str> = request.split_whitespace().collect();
     let first = *words.first()?;
     let is_note = first.eq_ignore_ascii_case("note") || first.eq_ignore_ascii_case("task");
@@ -260,11 +289,43 @@ pub fn handle(request: &str) -> Option<Result<crate::Output, crate::CliError>> {
             Some(Ok(crate::Output { stdout: lines.join("\n"), formatted: true, ..crate::Output::default() }))
         }
         Some(&second) => {
+            // `note delete 1-5` or `note delete 1,2,3,4,5` → bulk delete.
+            if second.eq_ignore_ascii_case("delete") || second.eq_ignore_ascii_case("del") {
+                let spec = words.get(2).copied().unwrap_or("");
+                let ids = match parse_ids(spec) {
+                    Some(v) => v,
+                    None => return Some(Err(crate::CliError::Usage(format!(
+                        "use: {} delete 1-5  or  {} delete 1,2,3,4,5", word.to_lowercase(), word.to_lowercase()
+                    )))),
+                };
+                if !submitted {
+                    let found: Vec<String> = ids.iter().filter_map(|&id| get(id)).map(|n| format!("#{}: {}", n.id, title(&n.body))).collect();
+                    let preview = if found.is_empty() {
+                        format!("no {}s found for {}", word.to_lowercase(), spec)
+                    } else {
+                        format!("{} · Enter to delete: {}", word, found.join(", "))
+                    };
+                    return Some(Ok(crate::Output { stdout: preview, formatted: true, ..crate::Output::default() }));
+                }
+                let count = remove_many(&ids);
+                return Some(Ok(crate::Output {
+                    stdout: format!("{} {}s deleted", count, word.to_lowercase()),
+                    formatted: true,
+                    ..crate::Output::default()
+                }));
+            }
             if let Ok(id) = second.parse::<u64>() {
-                return Some(handle_id(word, id, &words));
+                return Some(handle_id(word, id, &words, submitted));
             }
             // `note <text>` → new note.
             let body = words[1..].join(" ");
+            if !submitted {
+                return Some(Ok(crate::Output {
+                    stdout: format!("{}: {} · Enter to save", word, title(&body)),
+                    formatted: true,
+                    ..crate::Output::default()
+                }));
+            }
             let note = add(&body);
             Some(Ok(crate::Output {
                 stdout: format!("{} #{} saved: {}", word, note.id, title(&note.body)),
@@ -275,7 +336,7 @@ pub fn handle(request: &str) -> Option<Result<crate::Output, crate::CliError>> {
     }
 }
 
-fn handle_id(word: &str, id: u64, words: &[&str]) -> Result<crate::Output, crate::CliError> {
+fn handle_id(word: &str, id: u64, words: &[&str], submitted: bool) -> Result<crate::Output, crate::CliError> {
     let not_found = || crate::CliError::Usage(format!("{} #{} not found", word, id));
     match words.get(2).copied() {
         None => match get(id) {
@@ -286,6 +347,12 @@ fn handle_id(word: &str, id: u64, words: &[&str]) -> Result<crate::Output, crate
             None => Err(not_found()),
         },
         Some(op) if op.eq_ignore_ascii_case("done") => {
+            if !submitted {
+                return match get(id) {
+                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} · Enter to mark done", word, id, title(&n.body)), formatted: true, ..crate::Output::default() }),
+                    None => Err(not_found()),
+                };
+            }
             if mark_done(id) {
                 Ok(crate::Output { stdout: format!("{} #{} marked done", word, id), formatted: true, ..crate::Output::default() })
             } else {
@@ -293,6 +360,12 @@ fn handle_id(word: &str, id: u64, words: &[&str]) -> Result<crate::Output, crate
             }
         }
         Some(op) if op.eq_ignore_ascii_case("delete") || op.eq_ignore_ascii_case("del") => {
+            if !submitted {
+                return match get(id) {
+                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} · Enter to delete", word, id, title(&n.body)), formatted: true, ..crate::Output::default() }),
+                    None => Err(not_found()),
+                };
+            }
             if remove(id) {
                 Ok(crate::Output { stdout: format!("{} #{} deleted", word, id), formatted: true, ..crate::Output::default() })
             } else {
@@ -304,6 +377,12 @@ fn handle_id(word: &str, id: u64, words: &[&str]) -> Result<crate::Output, crate
             if body.is_empty() {
                 return Err(crate::CliError::Usage(format!("use: {} {} edit <new text>", word.to_lowercase(), id)));
             }
+            if !submitted {
+                return match get(id) {
+                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} → {} · Enter to update", word, id, title(&n.body), title(&body)), formatted: true, ..crate::Output::default() }),
+                    None => Err(not_found()),
+                };
+            }
             if update(id, &body) {
                 Ok(crate::Output { stdout: format!("{} #{} updated: {}", word, id, title(&body)), formatted: true, ..crate::Output::default() })
             } else {
@@ -314,6 +393,12 @@ fn handle_id(word: &str, id: u64, words: &[&str]) -> Result<crate::Output, crate
             let text = words[3..].join(" ");
             if text.is_empty() {
                 return Err(crate::CliError::Usage(format!("use: {} {} add <text to append>", word.to_lowercase(), id)));
+            }
+            if !submitted {
+                return match get(id) {
+                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} + {} · Enter to append", word, id, title(&n.body), title(&text)), formatted: true, ..crate::Output::default() }),
+                    None => Err(not_found()),
+                };
             }
             if append(id, &text) {
                 Ok(crate::Output { stdout: format!("{} #{} updated", word, id), formatted: true, ..crate::Output::default() })
@@ -397,37 +482,67 @@ mod tests {
     #[test]
     fn handle_commands() {
         let _g = fresh();
-        // Create via handle — IDs are sequential, not necessarily 0.
-        let r = handle("note buy milk").unwrap().unwrap();
+        // Preview (not submitted): no mutation.
+        let r = handle("note buy milk", false).unwrap().unwrap();
+        assert!(r.stdout.contains("Enter to save") && r.stdout.contains("buy milk"), "{}", r.stdout);
+        assert!(list(Filter::All).is_empty(), "preview must not save");
+        // Create via handle (submitted) — IDs are sequential, not necessarily 0.
+        let r = handle("note buy milk", true).unwrap().unwrap();
         assert!(r.stdout.starts_with("Note #") && r.stdout.contains("saved: buy milk"), "{}", r.stdout);
         let id_a = parse_id(&r.stdout);
         // task alias.
-        let r = handle("task finish report").unwrap().unwrap();
+        let r = handle("task finish report", true).unwrap().unwrap();
         assert!(r.stdout.starts_with("Task #") && r.stdout.contains("saved: finish report"), "{}", r.stdout);
         let id_b = parse_id(&r.stdout);
         // List open.
-        let r = handle("notes").unwrap().unwrap();
+        let r = handle("notes", true).unwrap().unwrap();
         assert!(r.stdout.contains(&format!("#{id_a}")) && r.stdout.contains(&format!("#{id_b}")), "{}", r.stdout);
         // Show one.
-        let r = handle(&format!("note {id_a}")).unwrap().unwrap();
+        let r = handle(&format!("note {id_a}"), true).unwrap().unwrap();
         assert!(r.stdout.contains("buy milk"), "{}", r.stdout);
+        // Edit preview.
+        let r = handle(&format!("note {id_a} edit pick up the kids"), false).unwrap().unwrap();
+        assert!(r.stdout.contains("Enter to update"), "{}", r.stdout);
+        assert_eq!(get(id_a).unwrap().body, "buy milk", "preview must not update");
         // Edit.
-        let r = handle(&format!("note {id_a} edit pick up the kids")).unwrap().unwrap();
+        let r = handle(&format!("note {id_a} edit pick up the kids"), true).unwrap().unwrap();
         assert!(r.stdout.contains("updated"), "{}", r.stdout);
         assert_eq!(get(id_a).unwrap().body, "pick up the kids");
         // Append.
-        handle(&format!("note {id_a} add and also bread")).unwrap().unwrap();
+        handle(&format!("note {id_a} add and also bread"), true).unwrap().unwrap();
         assert!(get(id_a).unwrap().body.contains("also bread"));
         // Mark done.
-        handle(&format!("note {id_a} done")).unwrap().unwrap();
+        handle(&format!("note {id_a} done"), true).unwrap().unwrap();
         assert!(get(id_a).unwrap().done);
-        // Delete.
-        let r = handle(&format!("note {id_b} delete")).unwrap().unwrap();
+        // Delete single.
+        let r = handle(&format!("note {id_b} delete"), true).unwrap().unwrap();
         assert!(r.stdout.contains("deleted"), "{}", r.stdout);
         assert!(get(id_b).is_none());
         // Not a note command.
-        assert!(handle("10 km mi").is_none());
-        assert!(handle("").is_none());
+        assert!(handle("10 km mi", true).is_none());
+        assert!(handle("", true).is_none());
+    }
+
+    #[test]
+    fn range_delete() {
+        let _g = fresh();
+        let a = add("alpha");
+        let b = add("beta");
+        let c = add("gamma");
+        let d = add("delta");
+        // Preview: no deletion.
+        let r = handle(&format!("note delete {}-{}", a.id, b.id), false).unwrap().unwrap();
+        assert!(r.stdout.contains("Enter to delete"), "{}", r.stdout);
+        assert_eq!(list(Filter::All).len(), 4, "preview must not delete");
+        // Range delete.
+        let r = handle(&format!("note delete {}-{}", a.id, b.id), true).unwrap().unwrap();
+        assert!(r.stdout.contains("2"), "{}", r.stdout);
+        assert!(get(a.id).is_none() && get(b.id).is_none());
+        assert!(get(c.id).is_some() && get(d.id).is_some());
+        // Comma list delete.
+        let r = handle(&format!("note delete {},{}", c.id, d.id), true).unwrap().unwrap();
+        assert!(r.stdout.contains("2"), "{}", r.stdout);
+        assert!(list(Filter::All).is_empty());
     }
 
     #[test]

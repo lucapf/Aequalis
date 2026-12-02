@@ -397,7 +397,7 @@ impl<'a> App<'a> {
             }
         }
         // Plainly, whatever the notes the session shows: only the time is wanted.
-        let plain = Options { positional: Vec::new(), precision: self.opts.precision, silent: true, verbose: false };
+        let plain = Options { positional: Vec::new(), precision: self.opts.precision, silent: true, verbose: false, submitted: false };
         let print = |request: &str| {
             let tokens: Vec<&str> = request.split_whitespace().collect();
             match convert_request(self.config, &plain, &tokens) {
@@ -1133,7 +1133,10 @@ impl<'a> App<'a> {
             self.overlay = Some(Overlay::About);
             return;
         }
-        let (result, status) = match &*self.evaluated(&input) {
+        let tokens: Vec<&str> = input.split_whitespace().collect();
+        let submit_opts = Options { positional: Vec::new(), precision: self.opts.precision, silent: self.opts.silent, verbose: self.opts.verbose, submitted: true };
+        let evaluation = convert_request(self.config, &submit_opts, &tokens);
+        let (result, status) = match &evaluation {
             // An ambiguous request: ask which reading is meant (the popup), nothing is added yet.
             Err(aequalis::CliError::Ambiguous(a)) => {
                 self.overlay = Some(Overlay::Choice(a.clone(), 0));
@@ -1163,7 +1166,7 @@ impl<'a> App<'a> {
         if result.is_ok() {
             self.used_in(&input);
         }
-        let copy = self.evaluated(&input).as_ref().as_ref().ok().and_then(|out| out.copy.clone().or_else(|| out.result.clone()));
+        let copy = evaluation.as_ref().ok().and_then(|out| out.copy.clone().or_else(|| out.result.clone()));
         self.history.push(Entry { input, result, copy });
         self.status = status;
         self.line.set("");
@@ -1400,7 +1403,7 @@ mod tests {
 
     fn options(config: &Config) -> Options<'static> {
         test_machine();
-        Options { positional: Vec::new(), precision: config.default_precision, silent: false, verbose: false }
+        Options { positional: Vec::new(), precision: config.default_precision, silent: false, verbose: false, submitted: false }
     }
 
     fn typed(app: &mut App, text: &str) {

@@ -183,7 +183,7 @@ fn request(r: &mut Rng, units: &[&'static str]) -> String {
 
 /// Typed key by key: every prefix, as the app asks while typing.
 fn typed(config: &Config, text: &str) {
-    let opts = aequalis::Options { positional: Vec::new(), precision: 4, silent: false, verbose: false };
+    let opts = aequalis::Options { positional: Vec::new(), precision: 4, silent: false, verbose: false, submitted: false };
     let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).chain([text.len()]).collect();
     for end in ends {
         let before = &text[..end];
