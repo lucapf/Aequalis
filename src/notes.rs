@@ -305,7 +305,7 @@ pub fn handle(request: &str, submitted: bool) -> Option<Result<crate::Output, cr
                     } else {
                         format!("{} · Enter to delete: {}", word, found.join(", "))
                     };
-                    return Some(Ok(crate::Output { stdout: preview, formatted: true, ..crate::Output::default() }));
+                    return Some(Err(crate::CliError::Incomplete(preview, vec![])));
                 }
                 let count = remove_many(&ids);
                 return Some(Ok(crate::Output {
@@ -320,11 +320,7 @@ pub fn handle(request: &str, submitted: bool) -> Option<Result<crate::Output, cr
             // `note <text>` → new note.
             let body = words[1..].join(" ");
             if !submitted {
-                return Some(Ok(crate::Output {
-                    stdout: format!("{}: {} · Enter to save", word, title(&body)),
-                    formatted: true,
-                    ..crate::Output::default()
-                }));
+                return Some(Err(crate::CliError::Incomplete(format!("{}: {} · Enter to save", word, title(&body)), vec![])));
             }
             let note = add(&body);
             Some(Ok(crate::Output {
@@ -349,7 +345,7 @@ fn handle_id(word: &str, id: u64, words: &[&str], submitted: bool) -> Result<cra
         Some(op) if op.eq_ignore_ascii_case("done") => {
             if !submitted {
                 return match get(id) {
-                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} · Enter to mark done", word, id, title(&n.body)), formatted: true, ..crate::Output::default() }),
+                    Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} · Enter to mark done", word, id, title(&n.body)), vec![])),
                     None => Err(not_found()),
                 };
             }
@@ -362,7 +358,7 @@ fn handle_id(word: &str, id: u64, words: &[&str], submitted: bool) -> Result<cra
         Some(op) if op.eq_ignore_ascii_case("delete") || op.eq_ignore_ascii_case("del") => {
             if !submitted {
                 return match get(id) {
-                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} · Enter to delete", word, id, title(&n.body)), formatted: true, ..crate::Output::default() }),
+                    Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} · Enter to delete", word, id, title(&n.body)), vec![])),
                     None => Err(not_found()),
                 };
             }
@@ -379,7 +375,7 @@ fn handle_id(word: &str, id: u64, words: &[&str], submitted: bool) -> Result<cra
             }
             if !submitted {
                 return match get(id) {
-                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} → {} · Enter to update", word, id, title(&n.body), title(&body)), formatted: true, ..crate::Output::default() }),
+                    Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} → {} · Enter to update", word, id, title(&n.body), title(&body)), vec![])),
                     None => Err(not_found()),
                 };
             }
@@ -396,7 +392,7 @@ fn handle_id(word: &str, id: u64, words: &[&str], submitted: bool) -> Result<cra
             }
             if !submitted {
                 return match get(id) {
-                    Some(n) => Ok(crate::Output { stdout: format!("{} #{}: {} + {} · Enter to append", word, id, title(&n.body), title(&text)), formatted: true, ..crate::Output::default() }),
+                    Some(n) => Err(crate::CliError::Incomplete(format!("{} #{}: {} + {} · Enter to append", word, id, title(&n.body), title(&text)), vec![])),
                     None => Err(not_found()),
                 };
             }
@@ -482,9 +478,9 @@ mod tests {
     #[test]
     fn handle_commands() {
         let _g = fresh();
-        // Preview (not submitted): no mutation.
-        let r = handle("note buy milk", false).unwrap().unwrap();
-        assert!(r.stdout.contains("Enter to save") && r.stdout.contains("buy milk"), "{}", r.stdout);
+        // Preview (not submitted): no mutation, hint shown.
+        let hint = handle("note buy milk", false).unwrap().unwrap_err();
+        assert!(hint.to_string().contains("Enter to save") && hint.to_string().contains("buy milk"), "{}", hint);
         assert!(list(Filter::All).is_empty(), "preview must not save");
         // Create via handle (submitted) — IDs are sequential, not necessarily 0.
         let r = handle("note buy milk", true).unwrap().unwrap();
@@ -501,8 +497,8 @@ mod tests {
         let r = handle(&format!("note {id_a}"), true).unwrap().unwrap();
         assert!(r.stdout.contains("buy milk"), "{}", r.stdout);
         // Edit preview.
-        let r = handle(&format!("note {id_a} edit pick up the kids"), false).unwrap().unwrap();
-        assert!(r.stdout.contains("Enter to update"), "{}", r.stdout);
+        let hint = handle(&format!("note {id_a} edit pick up the kids"), false).unwrap().unwrap_err();
+        assert!(hint.to_string().contains("Enter to update"), "{}", hint);
         assert_eq!(get(id_a).unwrap().body, "buy milk", "preview must not update");
         // Edit.
         let r = handle(&format!("note {id_a} edit pick up the kids"), true).unwrap().unwrap();
@@ -530,9 +526,9 @@ mod tests {
         let b = add("beta");
         let c = add("gamma");
         let d = add("delta");
-        // Preview: no deletion.
-        let r = handle(&format!("note delete {}-{}", a.id, b.id), false).unwrap().unwrap();
-        assert!(r.stdout.contains("Enter to delete"), "{}", r.stdout);
+        // Preview: no deletion, hint shown.
+        let hint = handle(&format!("note delete {}-{}", a.id, b.id), false).unwrap().unwrap_err();
+        assert!(hint.to_string().contains("Enter to delete"), "{}", hint);
         assert_eq!(list(Filter::All).len(), 4, "preview must not delete");
         // Range delete.
         let r = handle(&format!("note delete {}-{}", a.id, b.id), true).unwrap().unwrap();
