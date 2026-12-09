@@ -55,8 +55,15 @@ pub fn facts(memory: &str) -> Vec<(&'static str, String)> {
         }
         (true, None) => format!("not downloaded yet, {}", crate::cities::SOURCE),
     };
+    let (editor_bin, editor_ok) = crate::notes::editor_status();
+    let editor_label = if editor_ok {
+        editor_bin
+    } else {
+        format!("{editor_bin} (not found — set the editor setting or $EDITOR)")
+    };
     vec![
         ("Version", env!("CARGO_PKG_VERSION").to_string()),
+        ("Editor", editor_label),
         ("Memory", memory.to_string()),
         ("Last online sync", sync),
         ("Exchange rates", rates),

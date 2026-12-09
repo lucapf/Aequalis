@@ -410,6 +410,20 @@ pub fn leave() {
     imp::restore();
 }
 
+/// Temporarily yields the terminal to a child process (like `$EDITOR`): leaves the alternate
+/// screen and restores cooked mode without consuming a Guard, so `resume()` can re-enter.
+pub fn suspend() {
+    print_now("\x1b[?1006l\x1b[?1000l\x1b[0 q\x1b[?1049l\x1b[?25h");
+    imp::restore();
+}
+
+/// Re-enters raw mode and the alternate screen after `suspend()`.
+pub fn resume() -> Result<(), String> {
+    imp::raw()?;
+    print_now("\x1b[?1049h");
+    Ok(())
+}
+
 /// The terminal reports mouse clicks and the wheel (SGR, `?1000` + `?1006`) while `on`; off gives
 /// the mouse back to the terminal, which selects text with it.
 pub fn mouse(on: bool) {

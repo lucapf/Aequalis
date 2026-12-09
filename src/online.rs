@@ -222,6 +222,11 @@ fn due_when(settings: &crate::settings::Settings, stale: &dyn Fn(Group) -> bool)
 /// used, and no sync is running). One per user, however many runs ask at once (`spawn_gate`).
 /// Returns the process, for a long-running caller to reap.
 pub fn ensure_fresh() -> Option<std::process::Child> {
+    // A simulated machine (`AEQUALIS_MACHINE`, tests) has a folder of its own with the default
+    // settings: no sync, whatever they say (hundreds of test runs must not start hundreds of downloads).
+    if crate::machine::mocked().is_some_and(|m| m.dir().is_some()) {
+        return None;
+    }
     let settings = crate::settings::current();
     if settings.offline() || lock_held() || due(&settings, crate::time::unix_now()).is_empty() {
         return None;

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lucapf.aequalis",
   "name": "Aequalis",
-  "version": "0.1.0",
+  "version": "1.8.0",
   "author": "Luca Palanca Falsini",
   "description": "Unit converter, calculator and date tool for humans, answered as you type",
   "kinds": [

@@ -1701,7 +1701,7 @@ fn notes_panel(v: &super::notes_panel::View, canvas: &mut Canvas, area: Area) {
             canvas.cells[row][left + 1..right].fill((' ', Style::Lit));
         }
         let mark = if note.done { "✓" } else { "○" };
-        let preview = aequalis::notes::title(&note.body);
+        let preview = aequalis::notes::summary(&note.body);
         canvas.put_within(row, left + 1, right - 1, &format!(" {} #{:<3} {}", mark, note.id, preview), if lit { Style::Lit } else { Style::Plain });
     }
 }

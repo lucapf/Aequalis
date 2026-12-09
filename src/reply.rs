@@ -184,6 +184,7 @@ fn shown(request: &str, submitted: bool, result: &Result<Output, CliError>) -> S
         Err(_) if crate::typing(request, submitted) => Object::new().str("show", "none"),
         Err(CliError::Incomplete(hint, _)) => Object::new().str("show", "hint").str("message", hint),
         Err(CliError::Fill(text)) => Object::new().str("show", "fill").str("fill", text),
+        Err(CliError::Edit { id, body }) => Object::new().str("show", "editor").num("id", *id as f64).str("body", body),
         Err(CliError::Ambiguous(a)) => {
             let choices: Vec<String> = a
                 .choices

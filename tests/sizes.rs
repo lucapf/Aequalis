@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::sync::{Condvar, Mutex};
 
 const BRAND: &str = "aequalis: note: sizes vary by brand: check the brand's chart";
 
@@ -17,16 +18,36 @@ fn on(machine: &str, request: &str) -> Output {
     run(&mut command)
 }
 
-/// Runs the binary, again after a moment when the system has no process to spare (EAGAIN: the
-/// macOS runner, with the hundreds these tests start in parallel).
+/// At most this many copies of the binary run at once, across the tests (they run in parallel and
+/// start hundreds): a macOS runner has no process to spare for more (EAGAIN), and retrying
+/// while the others keep starting them is slower than waiting a turn.
+const AT_ONCE: usize = 6;
+
+static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Runs the binary when one of the `AT_ONCE` places is free, again after a moment if the system
+/// still has no process to spare.
 fn run(command: &mut Command) -> Output {
+    let (count, freed) = &RUNNING;
+    let mut n = count.lock().unwrap();
+    while *n >= AT_ONCE {
+        n = freed.wait(n).unwrap();
+    }
+    *n += 1;
+    drop(n);
+    let mut result = command.output();
     for _ in 0..20 {
-        match command.output() {
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(250)),
-            other => return other.expect("run aequalis"),
+        match &result {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                result = command.output();
+            }
+            _ => break,
         }
     }
-    command.output().expect("run aequalis")
+    *count.lock().unwrap() -= 1;
+    freed.notify_one();
+    result.expect("run aequalis")
 }
 
 fn out(o: &Output) -> String {

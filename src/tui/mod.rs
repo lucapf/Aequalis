@@ -984,6 +984,15 @@ impl<'a> App<'a> {
         };
         match key {
             Key::Esc => self.overlay = None,
+            Key::Char('e') if !found.is_empty() => {
+                // 'e' on a selected note opens the editor directly (skips the input bar).
+                if let Some(&i) = found.get(selected) {
+                    let id = notes[i].id;
+                    let body = notes[i].body.clone();
+                    self.overlay = None;
+                    self.open_note_editor(id, &body);
+                }
+            }
             Key::Char(c) => {
                 if let Some(Overlay::Notes(v)) = &mut self.overlay {
                     v.query.push(c);
@@ -1024,6 +1033,32 @@ impl<'a> App<'a> {
             }
             _ => {}
         }
+    }
+
+    /// Open `$EDITOR` with the note's body, then update the note when the editor exits.
+    fn open_note_editor(&mut self, id: u64, body: &str) {
+        let (editor, editor_ok) = aequalis::notes::editor_status();
+        if !editor_ok {
+            self.status = Some((StatusKind::Error, format!("editor `{editor}` not found — set $EDITOR")));
+            self.redraw = true;
+            return;
+        }
+        let path = format!("/tmp/aequalis-note-{id}.txt");
+        if std::fs::write(&path, body).is_err() {
+            return;
+        }
+        term::suspend();
+        let _ = std::process::Command::new(&editor).arg(&path).status();
+        let _ = term::resume();
+        if let Ok(new_body) = std::fs::read_to_string(&path) {
+            let trimmed = new_body.trim_end();
+            if !trimmed.is_empty() {
+                aequalis::notes::update(id, trimmed);
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+        self.line.set("");
+        self.redraw = true;
     }
 
     /// Entry `i` of the history (oldest first): its request into the line, the panel closed.
@@ -1139,6 +1174,11 @@ impl<'a> App<'a> {
         // A fill response pre-loads the input for in-place editing (e.g. `note edit 3`).
         if let Err(aequalis::CliError::Fill(text)) = &evaluation {
             self.line.set(text);
+            return;
+        }
+        // An Edit response launches $EDITOR for the note; the TUI resumes after the editor exits.
+        if let Err(aequalis::CliError::Edit { id, body }) = &evaluation {
+            self.open_note_editor(*id, body);
             return;
         }
         let (result, status) = match &evaluation {

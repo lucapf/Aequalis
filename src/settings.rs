@@ -84,6 +84,8 @@ pub enum Kind {
     Favourites,
     /// Up to `calendar::MAX_COUNTRIES` countries (`IT,AE`), or `auto`.
     Countries,
+    /// A free-form text value: any non-empty string.
+    Text,
 }
 
 /// A setting: its key, default, kind, and what it does.
@@ -229,6 +231,13 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Favourites,
         about: "the currencies of the keypad's shortcuts (Alt+6…0) with their hits; kept as you use them (empty: the defaults)",
     },
+    Key {
+        key: "editor",
+        advanced: false,
+        default: "auto",
+        kind: Kind::Text,
+        about: "the external editor for notes (auto: $EDITOR if set, else vi)",
+    },
 ];
 
 /// The settings only the Android app has.
@@ -344,6 +353,15 @@ impl Settings {
         self.get("tui.mouse") == "true"
     }
 
+    /// Resolves the external editor: settings (if not auto) → $EDITOR → "vi".
+    pub fn editor(&self) -> String {
+        let v = self.get("editor");
+        if v != "auto" {
+            return v.to_string();
+        }
+        std::env::var("EDITOR").unwrap_or_else(|_| "vi".to_string())
+    }
+
     /// The stored shortcuts: the units, or the currencies (empty when nothing is stored).
     pub fn favourites(&self, currencies: bool) -> &str {
         self.get(if currencies { "tui.favourite_currencies" } else { "tui.favourite_units" })
@@ -446,6 +464,10 @@ pub fn check(spec: &Key, value: &str) -> Result<String, String> {
         }
         Kind::Format => match v.is_empty() {
             true => wrong("a date pattern, such as DD MMM YY"),
+            false => Ok(v.to_string()),
+        },
+        Kind::Text => match v.is_empty() {
+            true => wrong("a non-empty value"),
             false => Ok(v.to_string()),
         },
     }
@@ -633,9 +655,9 @@ mod tests {
     }
 
     #[test]
-    fn seven_basic_settings_the_rest_advanced() {
+    fn eight_basic_settings_the_rest_advanced() {
         let basic: Vec<&str> = KEYS.iter().filter(|k| !k.advanced).map(|k| k.key).collect();
-        assert_eq!(basic, ["offline", "night.sync", "rates.history", "holidays", "currency.local", "distance.unit", "precision"]);
+        assert_eq!(basic, ["offline", "night.sync", "rates.history", "holidays", "currency.local", "distance.unit", "precision", "editor"]);
     }
 
     #[test]

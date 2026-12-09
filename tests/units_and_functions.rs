@@ -7,13 +7,17 @@ use std::process::{Command, Output, Stdio};
 
 fn aequalis(args: &[&str]) -> Output {
     // The plain number format, whatever the machine's locale.
-    Command::new(env!("CARGO_BIN_EXE_aequalis"))
-        .args(args)
-        .env("LC_ALL", "C")
-        .env("AEQUALIS_MACHINE", "plain")
-        .stdin(Stdio::null())
-        .output()
-        .expect("run aequalis")
+    let mut command = Command::new(env!("CARGO_BIN_EXE_aequalis"));
+    command.args(args).env("LC_ALL", "C").env("AEQUALIS_MACHINE", "plain").stdin(Stdio::null());
+    // Again after a moment when the system has no process to spare (EAGAIN: the macOS runner, with
+    // the tests of every file running at once).
+    for _ in 0..20 {
+        match command.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(250)),
+            other => return other.expect("run aequalis"),
+        }
+    }
+    command.output().expect("run aequalis")
 }
 
 fn out(args: &[&str]) -> String {

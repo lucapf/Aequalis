@@ -294,6 +294,8 @@ pub enum CliError {
     Incomplete(String, Vec<Extra>),
     /// Pre-fill the input field with this text so the operator can edit it in place.
     Fill(String),
+    /// Open a multi-line editor for note `id` (pre-filled with `body`).
+    Edit { id: u64, body: String },
 }
 
 impl std::fmt::Display for CliError {
@@ -302,6 +304,7 @@ impl std::fmt::Display for CliError {
             CliError::Usage(msg) | CliError::Incomplete(msg, _) | CliError::Fill(msg) => f.write_str(msg),
             CliError::Convert(e) => write!(f, "{e}"),
             CliError::Ambiguous(a) => f.write_str(&a.message()),
+            CliError::Edit { id, .. } => write!(f, "Note #{id}: open in $EDITOR to edit"),
         }
     }
 }
@@ -320,7 +323,7 @@ impl CliError {
     pub fn exit_code(&self) -> u8 {
         match self {
             CliError::Convert(_) => 1,
-            CliError::Usage(_) | CliError::Ambiguous(_) | CliError::Incomplete(..) | CliError::Fill(_) => 2,
+            CliError::Usage(_) | CliError::Ambiguous(_) | CliError::Incomplete(..) | CliError::Fill(_) | CliError::Edit { .. } => 2,
         }
     }
 }

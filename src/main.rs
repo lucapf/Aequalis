@@ -41,6 +41,9 @@ fn main() -> ExitCode {
     if let Some(code) = shell(config, &args, json) {
         return code;
     }
+    if let Some(code) = edit_note(&args) {
+        return code;
+    }
     #[cfg(feature = "tui")]
     if let Some(code) = interactive(config, &args, json) {
         return code;
@@ -272,6 +275,45 @@ fn shell(config: &Config, args: &[String], json: bool) -> Option<ExitCode> {
     }
     // Piped, the most severe outcome is the exit code, as for requests on stdin; at a terminal, a typo is no failure.
     Some(ExitCode::from(if terminal { 0 } else { code }))
+}
+
+/// `--edit-note <id>`: open `$EDITOR` (or `vi`) with the note's body, save on exit.
+/// Used by the widget's terminal launch and by the TUI's external-editor path.
+fn edit_note(args: &[String]) -> Option<ExitCode> {
+    let i = args.iter().position(|a| a == "--edit-note")?;
+    let id: u64 = match args.get(i + 1).and_then(|s| s.parse().ok()) {
+        Some(n) => n,
+        None => {
+            eprintln!("aequalis: --edit-note requires a note id");
+            return Some(ExitCode::from(2));
+        }
+    };
+    let (editor, editor_ok) = aequalis::notes::editor_status();
+    if !editor_ok {
+        eprintln!("aequalis: editor `{editor}` not found — set $EDITOR to your preferred editor");
+        return Some(ExitCode::from(2));
+    }
+    let note = match aequalis::notes::get(id) {
+        Some(n) => n,
+        None => {
+            eprintln!("aequalis: note #{id} not found");
+            return Some(ExitCode::from(2));
+        }
+    };
+    let path = format!("/tmp/aequalis-note-{id}.txt");
+    if let Err(e) = std::fs::write(&path, &note.body) {
+        eprintln!("aequalis: cannot write temp file: {e}");
+        return Some(ExitCode::from(2));
+    }
+    let _ = std::process::Command::new(&editor).arg(&path).status();
+    if let Ok(new_body) = std::fs::read_to_string(&path) {
+        let trimmed = new_body.trim_end();
+        if !trimmed.is_empty() && trimmed != note.body {
+            aequalis::notes::update(id, trimmed);
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+    Some(ExitCode::SUCCESS)
 }
 
 /// No value and no stdin to read, at a terminal: the interactive mode.

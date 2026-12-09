@@ -178,6 +178,12 @@ Panel {
     root.close()
   }
 
+  function launchNoteEditor(id) {
+    noteEditProc.command = ["omarchy-launch-tui", "--app-id=" + root.tuiAppId, root.command, "--edit-note", String(id)]
+    noteEditProc.running = true
+    root.close()
+  }
+
   // 900 KiB, 2.9 MiB.
   function size(kb) {
     return kb >= 1024 ? (kb / 1024).toFixed(1) + " MiB" : kb + " KiB"
@@ -291,7 +297,20 @@ Panel {
         root.missing = line === ""
         if (line === "") return
         try {
-          root.reply = JSON.parse(line)
+          var parsed = JSON.parse(line)
+          if (parsed.show === "fill") {
+            root.use(parsed.fill || "")
+            root.submitted = false
+            root.reply = null
+            return
+          }
+          if (parsed.show === "editor") {
+            root.launchNoteEditor(parsed.id)
+            root.reply = null
+            root.submitted = false
+            return
+          }
+          root.reply = parsed
         } catch (e) {
           root.reply = { ok: false, show: "error", message: "unexpected output: " + line }
         }
@@ -306,6 +325,8 @@ Panel {
   }
 
   Process { id: copyProc }
+  // Opens a terminal running `aequalis --edit-note <id>` so the operator can edit a note.
+  Process { id: noteEditProc }
   // A download asked for from a notice or the Settings (`aequalis --sync`).
   Process {
     id: syncProc
