@@ -178,10 +178,10 @@ impl Canvas {
     fn boxed(&mut self, top: usize, left: usize, height: usize, width: usize, title: &str) {
         let right = left + width - 1;
         let bottom = top + height - 1;
-        for row in top..=bottom {
-            self.cells[row][left..=right].fill((' ', Style::Plain));
-            self.cells[row][left] = ('│', Style::Dim);
-            self.cells[row][right] = ('│', Style::Dim);
+        for cells in &mut self.cells[top..=bottom] {
+            cells[left..=right].fill((' ', Style::Plain));
+            cells[left] = ('│', Style::Dim);
+            cells[right] = ('│', Style::Dim);
         }
         self.cells[top][left + 1..right].fill(('─', Style::Dim));
         self.cells[bottom][left + 1..right].fill(('─', Style::Dim));
@@ -649,8 +649,8 @@ fn wide(app: &App, canvas: &mut Canvas, pane_w: usize) -> Option<(usize, usize)>
         } else {
             keypad(app, &mut pane, 1);
         }
-        for row in 1..rows - 1 {
-            pane.cells[row][keyboard_w] = ('│', Style::Dim);
+        for cells in &mut pane.cells[1..rows - 1] {
+            cells[keyboard_w] = ('│', Style::Dim);
         }
         board_view(app, &mut pane, Area { left: keyboard_w + 1, width: board_w, ..area });
     } else if !board_shown(app) {
